@@ -73,12 +73,23 @@
             <span id="category-count">0 catégories</span>
           </div>
           <div class="repartition">
-            <div id="donut" class="donut" aria-label="Répartition des dépenses"></div>
-            <div id="category-list" class="category-list"></div>
+            <div id="expense-donut" class="donut" aria-label="Répartition des dépenses"></div>
+            <div id="expense-category-list" class="category-list"></div>
           </div>
         </article>
 
-        <article class="panel">
+        <article class="panel repartition-panel">
+          <div class="panel-heading">
+            <h2>Répartition des recettes</h2>
+            <span id="income-category-count">0 catégories</span>
+          </div>
+          <div class="repartition">
+            <div id="income-donut" class="donut" aria-label="Répartition des recettes"></div>
+            <div id="income-category-list" class="category-list"></div>
+          </div>
+        </article>
+
+        <article class="panel monthly-panel">
           <div class="panel-heading">
             <h2>Evolution mensuelle</h2>
             <span>Dépenses et recettes</span>
@@ -143,6 +154,6 @@
       </section>
     </main>
 
-    <script src="dashboard.js?v=7"></script>
+    <script src="dashboard.js?v=8"></script>
   </body>
 </html>

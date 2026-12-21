@@ -62,7 +62,7 @@ Un fichier de test est fourni dans `exemples/export-banque-exemple.csv` pour val
 Fonctions disponibles :
 
 - Synthèse recettes, dépenses, solde et nombre d'opérations.
-- Répartition des dépenses par catégorie.
+- Répartition des dépenses et des recettes par catégorie.
 - Evolution mensuelle recettes/dépenses.
 - Filtres par mois, catégorie et libellé.
 - Onglet de gestion des catégories avec création de catégories « Recettes » ou « Dépenses ».

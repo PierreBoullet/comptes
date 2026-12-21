@@ -212,13 +212,13 @@ select {
 
 .repartition {
   display: grid;
-  grid-template-columns: 220px 1fr;
-  gap: 22px;
+  grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
+  gap: 16px;
   align-items: center;
 }
 
 .donut {
-  width: 220px;
+  width: 100%;
   aspect-ratio: 1;
   border-radius: 50%;
   background: conic-gradient(var(--line) 0 100%);
@@ -266,6 +266,10 @@ select {
 .category-row strong,
 .category-row span {
   overflow-wrap: anywhere;
+}
+
+.monthly-panel {
+  grid-column: 1 / -1;
 }
 
 .monthly-chart {
@@ -529,6 +533,10 @@ th {
   .donut {
     width: min(220px, 100%);
     justify-self: center;
+  }
+
+  .monthly-panel {
+    grid-column: auto;
   }
 
   table {

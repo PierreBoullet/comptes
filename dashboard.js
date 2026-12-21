@@ -5,7 +5,8 @@ const filtersKey = "comptes.filters";
 const state = {
   transactions: [],
   filtered: [],
-  categorySegments: [],
+  expenseSegments: [],
+  incomeSegments: [],
   categories: [],
   categoryRules: [],
   selectedKeys: new Set(),
@@ -23,8 +24,11 @@ const elements = {
   heroBalance: document.querySelector("#hero-balance-total"),
   count: document.querySelector("#transaction-count"),
   categoryCount: document.querySelector("#category-count"),
-  donut: document.querySelector("#donut"),
-  categoryList: document.querySelector("#category-list"),
+  expenseDonut: document.querySelector("#expense-donut"),
+  expenseCategoryList: document.querySelector("#expense-category-list"),
+  incomeCategoryCount: document.querySelector("#income-category-count"),
+  incomeDonut: document.querySelector("#income-donut"),
+  incomeCategoryList: document.querySelector("#income-category-list"),
   monthlyChart: document.querySelector("#monthly-chart"),
   table: document.querySelector("#transaction-table"),
   status: document.querySelector("#import-status"),
@@ -498,17 +502,16 @@ function render() {
   elements.heroBalance.className = accountBalance >= 0 ? "positive" : "negative";
   elements.count.textContent = String(state.filtered.length);
 
-  renderCategories();
+  renderCategoryCharts();
   renderMonthlyChart();
   renderTable();
 }
 
-function renderCategories() {
+function renderCategoryChart(transactions, donut, categoryList, count, emptyMessage) {
   const byCategory = new Map();
-  state.filtered.filter((transaction) => transaction.amount < 0).forEach((transaction) => {
+  transactions.forEach((transaction) => {
     byCategory.set(transaction.category, (byCategory.get(transaction.category) || 0) + Math.abs(transaction.amount));
   });
-
   const entries = [...byCategory.entries()].sort((left, right) => right[1] - left[1]);
   const total = entries.reduce((sum, [, amount]) => sum + amount, 0);
   let cursor = 0;
@@ -519,8 +522,8 @@ function renderCategories() {
     return `${colors[index % colors.length]} ${start}% ${end}%`;
   }).join(", ");
 
-  elements.categoryCount.textContent = `${entries.length} catégorie${entries.length > 1 ? "s" : ""}`;
-  state.categorySegments = entries.map(([category, amount], index) => {
+  count.textContent = `${entries.length} catégorie${entries.length > 1 ? "s" : ""}`;
+  const segments = entries.map(([category, amount], index) => {
     const previous = entries.slice(0, index).reduce((sum, [, entryAmount]) => sum + entryAmount, 0);
     return {
       category,
@@ -530,10 +533,10 @@ function renderCategories() {
       end: total > 0 ? ((previous + amount) / total) * 100 : 0,
     };
   });
-  delete elements.donut.dataset.tooltip;
-  elements.donut.removeAttribute("title");
-  elements.donut.style.background = total > 0 ? `conic-gradient(${gradient})` : "conic-gradient(var(--line) 0 100%)";
-  elements.categoryList.innerHTML = entries.length ? entries.map(([category, amount], index) => {
+  delete donut.dataset.tooltip;
+  donut.removeAttribute("title");
+  donut.style.background = total > 0 ? `conic-gradient(${gradient})` : "conic-gradient(var(--line) 0 100%)";
+  categoryList.innerHTML = entries.length ? entries.map(([category, amount], index) => {
     const percent = total > 0 ? Math.round((amount / total) * 100) : 0;
     const tooltip = `${category}: ${formatCurrency(amount)} (${percent}%)`;
     return `<div class="category-row" data-tooltip="${escapeHtml(tooltip)}" title="${escapeHtml(tooltip)}">
@@ -541,7 +544,25 @@ function renderCategories() {
       <strong>${escapeHtml(category)}</strong>
       <span>${formatCurrency(amount)} · ${percent}%</span>
     </div>`;
-  }).join("") : '<p class="empty-state">Aucune dépense à afficher.</p>';
+  }).join("") : `<p class="empty-state">${emptyMessage}</p>`;
+  return segments;
+}
+
+function renderCategoryCharts() {
+  state.expenseSegments = renderCategoryChart(
+    state.filtered.filter((transaction) => transaction.amount < 0),
+    elements.expenseDonut,
+    elements.expenseCategoryList,
+    elements.categoryCount,
+    "Aucune dépense à afficher.",
+  );
+  state.incomeSegments = renderCategoryChart(
+    state.filtered.filter((transaction) => transaction.amount > 0),
+    elements.incomeDonut,
+    elements.incomeCategoryList,
+    elements.incomeCategoryCount,
+    "Aucune recette à afficher.",
+  );
 }
 
 function hideFloatingTooltip() {
@@ -555,8 +576,8 @@ function showFloatingTooltip(text, event) {
   floatingTooltip.classList.add("visible");
 }
 
-function segmentFromDonutEvent(event) {
-  const rect = elements.donut.getBoundingClientRect();
+function segmentFromDonutEvent(event, donut, segments) {
+  const rect = donut.getBoundingClientRect();
   const centerX = rect.left + rect.width / 2;
   const centerY = rect.top + rect.height / 2;
   const deltaX = event.clientX - centerX;
@@ -565,11 +586,11 @@ function segmentFromDonutEvent(event) {
   const outerRadius = rect.width / 2;
   const innerRadius = outerRadius - 48;
 
-  if (distance < innerRadius || distance > outerRadius || !state.categorySegments.length) return null;
+  if (distance < innerRadius || distance > outerRadius || !segments.length) return null;
 
   const degrees = (Math.atan2(deltaX, -deltaY) * 180 / Math.PI + 360) % 360;
   const position = degrees / 360 * 100;
-  return state.categorySegments.find((segment) => position >= segment.start && position <= segment.end) || null;
+  return segments.find((segment) => position >= segment.start && position <= segment.end) || null;
 }
 
 function renderMonthlyChart() {
@@ -642,21 +663,26 @@ function exportCategorizedCsv() {
 }
 
 elements.reload.addEventListener("click", loadDataFiles);
-elements.donut.addEventListener("mousemove", (event) => {
-  const segment = segmentFromDonutEvent(event);
-  if (!segment) {
+[
+  { donut: elements.expenseDonut, segments: () => state.expenseSegments },
+  { donut: elements.incomeDonut, segments: () => state.incomeSegments },
+].forEach(({ donut, segments }) => {
+  donut.addEventListener("mousemove", (event) => {
+    const segment = segmentFromDonutEvent(event, donut, segments());
+    if (!segment) {
+      hideFloatingTooltip();
+      return;
+    }
+    showFloatingTooltip(`${segment.category}: ${formatCurrency(segment.amount)} (${segment.percent}%)`, event);
+  });
+  donut.addEventListener("mouseleave", hideFloatingTooltip);
+  donut.addEventListener("click", (event) => {
+    const segment = segmentFromDonutEvent(event, donut, segments());
+    if (!segment) return;
+    elements.category.value = segment.category;
+    applyFilters();
     hideFloatingTooltip();
-    return;
-  }
-  showFloatingTooltip(`${segment.category}: ${formatCurrency(segment.amount)} (${segment.percent}%)`, event);
-});
-elements.donut.addEventListener("mouseleave", hideFloatingTooltip);
-elements.donut.addEventListener("click", (event) => {
-  const segment = segmentFromDonutEvent(event);
-  if (!segment) return;
-  elements.category.value = segment.category;
-  applyFilters();
-  hideFloatingTooltip();
+  });
 });
 elements.month.addEventListener("change", () => {
   saveFilters();
