@@ -24,6 +24,7 @@
       <nav class="dashboard-tabs" role="tablist" aria-label="Sections du tableau de bord">
         <button class="dashboard-tab" id="operations-tab" type="button" role="tab" data-tab="operations" aria-controls="operations-panel" aria-selected="true">Opérations</button>
         <button class="dashboard-tab" id="categories-tab" type="button" role="tab" data-tab="categories" aria-controls="categories-panel" aria-selected="false">Catégories</button>
+        <button class="dashboard-tab" id="planning-tab" type="button" role="tab" data-tab="planning" aria-controls="planning-panel" aria-selected="false">Planification</button>
       </nav>
 
       <div id="operations-panel" class="tab-panel" role="tabpanel" aria-labelledby="operations-tab">
@@ -152,8 +153,52 @@
         <p id="category-status" class="category-status" role="status" aria-live="polite"></p>
         <div id="managed-category-list" class="category-groups"></div>
       </section>
+
+      <section id="planning-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="planning-tab" hidden>
+        <div class="panel-heading planning-heading">
+          <div>
+            <h2>Opérations régulières</h2>
+            <p class="planning-note">Repérées dans l'historique lorsqu'elles reviennent au moins trois mois consécutifs avec un montant stable. Une opération déjà importée sera cochée sans être ajoutée une seconde fois.</p>
+          </div>
+          <label for="planning-month">
+            Mois à planifier
+            <input id="planning-month" type="month" />
+          </label>
+        </div>
+        <div class="planning-summary" aria-label="Synthèse des opérations régulières">
+          <article class="planning-stat">
+            <span>Recettes prévues</span>
+            <strong id="planning-income">0 €</strong>
+          </article>
+          <article class="planning-stat">
+            <span>Dépenses prévues</span>
+            <strong id="planning-expenses">0 €</strong>
+          </article>
+          <article class="planning-stat">
+            <span>Opérations réalisées</span>
+            <strong id="planning-progress">0 / 0</strong>
+          </article>
+        </div>
+        <p id="planning-status" class="planning-status" role="status" aria-live="polite"></p>
+        <div class="table-wrap">
+          <table class="planning-table">
+            <thead>
+              <tr>
+                <th>Réalisée</th>
+                <th>Opération</th>
+                <th>Catégorie</th>
+                <th>Récurrence détectée</th>
+                <th class="amount-cell">Montant habituel</th>
+              </tr>
+            </thead>
+            <tbody id="planning-table">
+              <tr><td colspan="5" class="empty-state">Chargement des opérations régulières…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
     </main>
 
-    <script src="dashboard.js?v=8"></script>
+    <script src="dashboard.js?v=9"></script>
   </body>
 </html>

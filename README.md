@@ -64,6 +64,7 @@ Fonctions disponibles :
 - Synthèse recettes, dépenses, solde et nombre d'opérations.
 - Répartition des dépenses et des recettes par catégorie.
 - Evolution mensuelle recettes/dépenses.
+- Planification des opérations détectées comme mensuelles, avec ajout à la synthèse et rapprochement avec les imports bancaires.
 - Filtres par mois, catégorie et libellé.
 - Onglet de gestion des catégories avec création de catégories « Recettes » ou « Dépenses ».
 - Modification du libellé et de la catégorie directement dans le tableau des opérations.

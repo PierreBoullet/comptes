@@ -432,6 +432,72 @@ select {
   padding: 8px 0;
 }
 
+.planning-heading {
+  align-items: flex-start;
+}
+
+.planning-heading > div {
+  display: grid;
+  gap: 8px;
+}
+
+.planning-heading label {
+  min-width: 190px;
+}
+
+.planning-note,
+.planning-status {
+  color: var(--muted);
+  margin: 0;
+}
+
+.planning-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.planning-stat {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+}
+
+.planning-stat span {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.planning-stat strong {
+  font-size: 1.35rem;
+}
+
+.planning-status {
+  margin-bottom: 10px;
+  min-height: 1.25em;
+}
+
+.planning-check {
+  text-align: center;
+  width: 84px;
+}
+
+.planning-check input {
+  accent-color: var(--accent);
+  height: 18px;
+  width: 18px;
+}
+
+.planning-table small {
+  color: var(--muted);
+  display: block;
+  margin-top: 4px;
+}
+
 .select-cell {
   text-align: center;
   width: 42px;
@@ -523,6 +589,7 @@ th {
 
   .toolbar,
   .summary,
+  .planning-summary,
   .grid,
   .repartition,
   .category-form,

@@ -9,6 +9,7 @@ const state = {
   incomeSegments: [],
   categories: [],
   categoryRules: [],
+  planning: { operations: [], summary: { count: 0, completed: 0, income: 0, expenses: 0 } },
   selectedKeys: new Set(),
 };
 
@@ -42,8 +43,16 @@ const elements = {
   managedCategoryList: document.querySelector("#managed-category-list"),
   categoryStatus: document.querySelector("#category-status"),
   categorySubmit: document.querySelector("#create-category"),
+  planningMonth: document.querySelector("#planning-month"),
+  planningIncome: document.querySelector("#planning-income"),
+  planningExpenses: document.querySelector("#planning-expenses"),
+  planningProgress: document.querySelector("#planning-progress"),
+  planningStatus: document.querySelector("#planning-status"),
+  planningTable: document.querySelector("#planning-table"),
   tabs: [...document.querySelectorAll(".dashboard-tab")],
 };
+
+elements.planningMonth.value = monthKey(new Date());
 
 const floatingTooltip = document.createElement("div");
 floatingTooltip.className = "floating-tooltip";
@@ -213,6 +222,7 @@ async function loadDataFiles() {
     restoreFilters();
     applyFilters();
     renderManagedCategories();
+    await loadPlanning();
     elements.status.textContent = state.transactions.length
       ? `${state.transactions.length} opérations chargées depuis la base de référence.`
       : "Aucune opération dans la base de référence.";
@@ -224,7 +234,24 @@ async function loadDataFiles() {
     updateFilters();
     render();
     renderManagedCategories();
+    renderPlanning();
     elements.status.textContent = error.message;
+  }
+}
+
+async function loadPlanning() {
+  elements.planningStatus.textContent = "Chargement de la planification...";
+  try {
+    const response = await fetch(`/api/planning?month=${encodeURIComponent(elements.planningMonth.value)}`);
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Impossible de charger la planification.");
+    state.planning = payload;
+    renderPlanning();
+    elements.planningStatus.textContent = `${payload.operations.length} opérations régulières détectées.`;
+  } catch (error) {
+    state.planning = { operations: [], summary: { count: 0, completed: 0, income: 0, expenses: 0 } };
+    renderPlanning();
+    elements.planningStatus.textContent = error.message;
   }
 }
 
@@ -408,6 +435,48 @@ function renderManagedCategories() {
         : '<p class="empty-state">Aucune catégorie.</p>'}
     </section>
   `).join("");
+}
+
+function renderPlanning() {
+  const { operations, summary } = state.planning;
+  elements.planningIncome.textContent = formatCurrency(summary.income);
+  elements.planningExpenses.textContent = formatCurrency(summary.expenses);
+  elements.planningProgress.textContent = `${summary.completed} / ${summary.count}`;
+  elements.planningTable.innerHTML = operations.length ? operations.map((operation) => `
+    <tr>
+      <td class="planning-check">
+        <input class="planning-completed" type="checkbox" data-operation-key="${escapeHtml(operation.key)}" ${operation.completed ? "checked" : ""} aria-label="Marquer ${escapeHtml(operation.label)} comme réalisée" />
+      </td>
+      <td><strong>${escapeHtml(operation.label)}</strong><small>${escapeHtml(operation.type)}</small></td>
+      <td>${escapeHtml(operation.category)}</td>
+      <td>${operation.consecutive_months} mois consécutifs</td>
+      <td class="amount-cell ${operation.amount >= 0 ? "positive" : "negative"}">${formatCurrency(operation.amount)}</td>
+    </tr>
+  `).join("") : '<tr><td colspan="5" class="empty-state">Aucune opération régulière détectée dans la base.</td></tr>';
+}
+
+async function updatePlanningOccurrence(control) {
+  const operationKey = control.dataset.operationKey;
+  const completed = control.checked;
+  control.disabled = true;
+  elements.planningStatus.textContent = "Mise à jour de la synthèse...";
+  try {
+    const response = await fetch(`/api/planning/${operationKey}/${elements.planningMonth.value}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ completed }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Impossible de mettre à jour cette opération.");
+    await loadDataFiles();
+    elements.planningStatus.textContent = completed
+      ? "Opération marquée comme réalisée dans la synthèse."
+      : "Opération décochée.";
+  } catch (error) {
+    control.checked = !completed;
+    control.disabled = false;
+    elements.planningStatus.textContent = error.message;
+  }
 }
 
 async function createCategory(event) {
@@ -702,6 +771,11 @@ elements.applyBulkCategory.addEventListener("click", applyBulkCategory);
 elements.categoryForm.addEventListener("submit", createCategory);
 elements.tabs.forEach((button) => {
   button.addEventListener("click", () => selectTab(button.dataset.tab));
+});
+elements.planningMonth.addEventListener("change", loadPlanning);
+elements.planningTable.addEventListener("change", (event) => {
+  const control = event.target.closest(".planning-completed");
+  if (control) updatePlanningOccurrence(control);
 });
 elements.selectAll.addEventListener("change", () => {
   state.filtered.forEach((transaction) => {
