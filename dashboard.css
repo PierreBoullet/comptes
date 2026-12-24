@@ -498,6 +498,31 @@ select {
   margin-top: 4px;
 }
 
+.planning-actions {
+  min-width: 190px;
+}
+
+.planning-actions button {
+  box-shadow: none;
+  margin: 3px 4px 3px 0;
+  padding: 8px 10px;
+  white-space: nowrap;
+}
+
+.planning-actions .planning-delete {
+  background: var(--danger);
+}
+
+.planning-completed-list {
+  margin-top: 18px;
+}
+
+.planning-completed-list summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 8px 0;
+}
+
 .select-cell {
   text-align: center;
   width: 42px;

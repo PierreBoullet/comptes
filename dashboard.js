@@ -9,7 +9,7 @@ const state = {
   incomeSegments: [],
   categories: [],
   categoryRules: [],
-  planning: { operations: [], summary: { count: 0, completed: 0, income: 0, expenses: 0 } },
+  planning: { operations: [], completed_operations: [], summary: { count: 0, completed: 0, income: 0, expenses: 0 } },
   selectedKeys: new Set(),
 };
 
@@ -49,6 +49,8 @@ const elements = {
   planningProgress: document.querySelector("#planning-progress"),
   planningStatus: document.querySelector("#planning-status"),
   planningTable: document.querySelector("#planning-table"),
+  planningCompletedCount: document.querySelector("#planning-completed-count"),
+  planningCompletedTable: document.querySelector("#planning-completed-table"),
   tabs: [...document.querySelectorAll(".dashboard-tab")],
 };
 
@@ -243,13 +245,23 @@ async function loadPlanning() {
   elements.planningStatus.textContent = "Chargement de la planification...";
   try {
     const response = await fetch(`/api/planning?month=${encodeURIComponent(elements.planningMonth.value)}`);
+    const contentType = response.headers?.get("content-type") || "";
+    if (!response.ok) {
+      if (contentType.includes("application/json")) {
+        const errorPayload = await response.json();
+        throw new Error(errorPayload.error || `Impossible de charger la planification (HTTP ${response.status}).`);
+      }
+      throw new Error("Le serveur utilisé ne fournit pas l'API de planification. Lance python server.py depuis le dossier comptes, puis recharge le dashboard.");
+    }
+    if (contentType && !contentType.includes("application/json")) {
+      throw new Error("Le serveur a renvoyé une page HTML au lieu de l'API de planification. Lance python server.py depuis le dossier comptes, puis recharge le dashboard.");
+    }
     const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error || "Impossible de charger la planification.");
     state.planning = payload;
     renderPlanning();
-    elements.planningStatus.textContent = `${payload.operations.length} opérations régulières détectées.`;
+    elements.planningStatus.textContent = `${payload.operations.length} opération(s) à faire sur ${payload.summary.count} récurrente(s) ce mois-ci.`;
   } catch (error) {
-    state.planning = { operations: [], summary: { count: 0, completed: 0, income: 0, expenses: 0 } };
+    state.planning = { operations: [], completed_operations: [], summary: { count: 0, completed: 0, income: 0, expenses: 0 } };
     renderPlanning();
     elements.planningStatus.textContent = error.message;
   }
@@ -439,25 +451,52 @@ function renderManagedCategories() {
 
 function renderPlanning() {
   const { operations, summary } = state.planning;
+  const completedOperations = state.planning.completed_operations || [];
   elements.planningIncome.textContent = formatCurrency(summary.income);
   elements.planningExpenses.textContent = formatCurrency(summary.expenses);
   elements.planningProgress.textContent = `${summary.completed} / ${summary.count}`;
+  elements.planningCompletedCount.textContent = completedOperations.length;
+  const emptyMessage = summary.count
+    ? "Toutes les opérations régulières sont réalisées pour ce mois."
+    : "Aucune opération régulière détectée dans la base.";
   elements.planningTable.innerHTML = operations.length ? operations.map((operation) => `
     <tr>
       <td class="planning-check">
         <input class="planning-completed" type="checkbox" data-operation-key="${escapeHtml(operation.key)}" ${operation.completed ? "checked" : ""} aria-label="Marquer ${escapeHtml(operation.label)} comme réalisée" />
       </td>
-      <td><strong>${escapeHtml(operation.label)}</strong><small>${escapeHtml(operation.type)}</small></td>
-      <td>${escapeHtml(operation.category)}</td>
-      <td>${operation.consecutive_months} mois consécutifs</td>
-      <td class="amount-cell ${operation.amount >= 0 ? "positive" : "negative"}">${formatCurrency(operation.amount)}</td>
+      ${planningOperationDetails(operation)}
+      <td class="planning-actions">
+        <button class="planning-delete" type="button" data-operation-key="${escapeHtml(operation.key)}" data-operation-label="${escapeHtml(operation.label)}">Ne plus planifier</button>
+      </td>
     </tr>
-  `).join("") : '<tr><td colspan="5" class="empty-state">Aucune opération régulière détectée dans la base.</td></tr>';
+  `).join("") : `<tr><td colspan="7" class="empty-state">${emptyMessage}</td></tr>`;
+  elements.planningCompletedTable.innerHTML = completedOperations.length ? completedOperations.map((operation) => `
+    <tr>
+      <td>Réalisée</td>
+      ${planningOperationDetails(operation)}
+      <td class="planning-actions">
+        ${operation.can_undo
+          ? `<button class="planning-undo" type="button" data-operation-key="${escapeHtml(operation.key)}" data-operation-label="${escapeHtml(operation.label)}">Annuler la validation</button>`
+          : "<small>Importée : conservée dans la synthèse</small>"}
+        <button class="planning-delete" type="button" data-operation-key="${escapeHtml(operation.key)}" data-operation-label="${escapeHtml(operation.label)}">Ne plus planifier</button>
+      </td>
+    </tr>
+  `).join("") : '<tr><td colspan="7" class="empty-state">Aucune opération validée ce mois-ci.</td></tr>';
 }
 
-async function updatePlanningOccurrence(control) {
+function planningOperationDetails(operation) {
+  return `
+    <td><strong>${escapeHtml(operation.label)}</strong><small>${escapeHtml(operation.type)}</small></td>
+    <td>${escapeHtml(operation.category)}</td>
+    <td>${operation.usual_days?.length ? `le ${operation.usual_days.join(" ou ")} du mois` : "Non déterminée"}</td>
+    <td>${operation.consecutive_months} mois consécutifs</td>
+    <td class="amount-cell ${operation.amount >= 0 ? "positive" : "negative"}">${formatCurrency(operation.amount)}</td>
+  `;
+}
+
+async function updatePlanningOccurrence(control, completed) {
   const operationKey = control.dataset.operationKey;
-  const completed = control.checked;
+  if (control.matches("input[type=checkbox]")) control.checked = completed;
   control.disabled = true;
   elements.planningStatus.textContent = "Mise à jour de la synthèse...";
   try {
@@ -471,9 +510,27 @@ async function updatePlanningOccurrence(control) {
     await loadDataFiles();
     elements.planningStatus.textContent = completed
       ? "Opération marquée comme réalisée dans la synthèse."
-      : "Opération décochée.";
+      : "Validation annulée ; l'écriture prévisionnelle a été retirée de la synthèse.";
   } catch (error) {
-    control.checked = !completed;
+    if (control.matches("input[type=checkbox]")) control.checked = !completed;
+    control.disabled = false;
+    elements.planningStatus.textContent = error.message;
+  }
+}
+
+async function deletePlanningOperation(control) {
+  const operationKey = control.dataset.operationKey;
+  const label = control.dataset.operationLabel;
+  if (!window.confirm(`Ne plus proposer « ${label} » dans la planification ? Les transactions déjà présentes dans la synthèse seront conservées.`)) return;
+  control.disabled = true;
+  elements.planningStatus.textContent = "Suppression de la récurrence...";
+  try {
+    const response = await fetch(`/api/planning/${operationKey}`, { method: "DELETE" });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Impossible de supprimer cette récurrence.");
+    await loadDataFiles();
+    elements.planningStatus.textContent = "Cette opération ne sera plus proposée. Les écritures déjà enregistrées sont conservées.";
+  } catch (error) {
     control.disabled = false;
     elements.planningStatus.textContent = error.message;
   }
@@ -775,7 +832,23 @@ elements.tabs.forEach((button) => {
 elements.planningMonth.addEventListener("change", loadPlanning);
 elements.planningTable.addEventListener("change", (event) => {
   const control = event.target.closest(".planning-completed");
-  if (control) updatePlanningOccurrence(control);
+  if (control) updatePlanningOccurrence(control, control.checked);
+});
+elements.planningTable.addEventListener("click", (event) => {
+  const control = event.target.closest(".planning-delete");
+  if (control) deletePlanningOperation(control);
+});
+elements.planningCompletedTable.addEventListener("click", (event) => {
+  const undoControl = event.target.closest(".planning-undo");
+  if (undoControl) {
+    const label = undoControl.dataset.operationLabel;
+    if (window.confirm(`Annuler la validation de « ${label} » et retirer son écriture prévisionnelle de la synthèse ?`)) {
+      updatePlanningOccurrence(undoControl, false);
+    }
+    return;
+  }
+  const deleteControl = event.target.closest(".planning-delete");
+  if (deleteControl) deletePlanningOperation(deleteControl);
 });
 elements.selectAll.addEventListener("change", () => {
   state.filtered.forEach((transaction) => {

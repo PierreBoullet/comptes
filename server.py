@@ -10,6 +10,7 @@ import re
 import shutil
 import sqlite3
 import unicodedata
+from collections import Counter
 from datetime import date
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -119,7 +120,47 @@ def recurring_label_matches(left: str, right: str) -> bool:
     )
 
 
+def closest_amount_match(rows: list[sqlite3.Row], amount: float) -> sqlite3.Row | None:
+    if not rows:
+        return None
+    expected_cents = round(amount * 100)
+    ranked = sorted(
+        [
+            (abs(round(float(row["amount"]) * 100) - expected_cents), row)
+            for row in rows
+        ],
+        key=lambda match: match[0],
+    )
+    if ranked[0][0] <= 1 or len(ranked) == 1:
+        return ranked[0][1]
+    tolerance = max(200, round(abs(expected_cents) * 0.25))
+    if ranked[0][0] <= tolerance and ranked[0][0] < ranked[1][0]:
+        return ranked[0][1]
+    return None
+
+
 def detect_recurring_operations(connection: sqlite3.Connection) -> list[dict[str, object]]:
+    bank_days_by_operation = {}
+    for row in connection.execute("""
+        SELECT label, category, type,
+               GROUP_CONCAT(CAST(substr(date, 9, 2) AS INTEGER)) AS bank_days
+        FROM transactions
+        WHERE source_file LIKE 'RELEVE_%'
+          AND date GLOB '????-??-??'
+          AND COALESCE(is_planned, 0) = 0
+        GROUP BY label, category, type
+    """):
+        days = [int(day) for day in row["bank_days"].split(",")]
+        frequencies = Counter(days)
+        most_frequent = max(frequencies.values())
+        usual_days = sorted(day for day, frequency in frequencies.items() if frequency == most_frequent)
+        if most_frequent == 1 and len(days) > 2:
+            ordered_days = sorted(days)
+            middle = len(ordered_days) // 2
+            median_day = ordered_days[middle] if len(ordered_days) % 2 else (ordered_days[middle - 1] + ordered_days[middle]) / 2
+            usual_days = [int(median_day + 0.5)]
+        bank_days_by_operation[(row["label"], row["category"], row["type"])] = usual_days
+
     rows = connection.execute("""
         SELECT label, category, type, amount_cents, COUNT(DISTINCT month) AS months_seen,
                GROUP_CONCAT(DISTINCT month) AS months, MAX(month) AS last_seen
@@ -155,6 +196,7 @@ def detect_recurring_operations(connection: sqlite3.Connection) -> list[dict[str
             "months_seen": int(row["months_seen"]),
             "consecutive_months": consecutive_months,
             "last_seen": row["last_seen"],
+            "usual_days": bank_days_by_operation.get((row["label"], row["category"], row["type"]), []),
         }
         connection.execute("""
             INSERT INTO recurring_operations(key, label, category, type, amount, months_seen, consecutive_months, last_seen)
@@ -172,7 +214,14 @@ def detect_recurring_operations(connection: sqlite3.Connection) -> list[dict[str
             operation["amount"], operation["months_seen"], operation["consecutive_months"], operation["last_seen"],
         ))
         operations.append(operation)
-    return sorted(operations, key=lambda operation: (str(operation["type"]), str(operation["label"]).casefold(), float(operation["amount"])))
+    suppressed_keys = {
+        row["operation_key"]
+        for row in connection.execute("SELECT operation_key FROM recurring_operation_suppressions")
+    }
+    return sorted(
+        (operation for operation in operations if operation["key"] not in suppressed_keys),
+        key=lambda operation: (str(operation["type"]), str(operation["label"]).casefold(), float(operation["amount"])),
+    )
 
 
 def find_real_occurrence(
@@ -185,16 +234,16 @@ def find_real_occurrence(
         FROM transactions
         WHERE {transaction_month_condition()}
           AND type = ? AND is_planned = 0
-    """, (month, operation["type"])).fetchall()
-    matches = [
+          AND id NOT IN (
+              SELECT transaction_id FROM recurring_occurrences
+              WHERE month = ? AND completed = 1 AND transaction_id IS NOT NULL AND operation_key != ?
+          )
+    """, (month, operation["type"], month, operation["key"])).fetchall()
+    label_matches = [
         row for row in rows
         if recurring_label_matches(str(operation["label"]), row["label"])
-        and abs(round(float(row["amount"]) * 100) - round(float(operation["amount"]) * 100)) <= 1
     ]
-    exact = [row for row in matches if normalize(operation["label"]) == normalize(row["label"])]
-    if exact:
-        return exact[0]
-    return matches[0] if len(matches) == 1 else None
+    return closest_amount_match(label_matches, float(operation["amount"]))
 
 
 def find_planned_transaction(
@@ -211,13 +260,7 @@ def find_planned_transaction(
           AND type = ? AND is_planned = 1
     """, (month, transaction_type)).fetchall()
     matches = [row for row in rows if recurring_label_matches(label, row["label"])]
-    exact_amount = [
-        row for row in matches
-        if round(float(row["amount"]) * 100) == round(amount * 100)
-    ]
-    if len(exact_amount) == 1:
-        return exact_amount[0]
-    return matches[0] if len(matches) == 1 else None
+    return closest_amount_match(matches, amount)
 
 
 def planning_payload(connection: sqlite3.Connection, month: str) -> dict[str, object]:
@@ -239,16 +282,37 @@ def planning_payload(connection: sqlite3.Connection, month: str) -> dict[str, ob
         else:
             completed = bool(occurrence["completed"])
             transaction_id = occurrence["transaction_id"]
+            if not completed:
+                actual = find_real_occurrence(connection, operation, month)
+                if actual:
+                    completed = True
+                    transaction_id = actual["id"]
+                    connection.execute(
+                        "UPDATE recurring_occurrences SET completed = 1, transaction_id = ? WHERE operation_key = ? AND month = ?",
+                        (transaction_id, operation["key"], month),
+                    )
         results.append({
             **operation,
             "completed": completed,
             "transaction_id": transaction_id,
+            "can_undo": bool(
+                completed
+                and transaction_id
+                and (transaction := connection.execute(
+                    "SELECT is_planned FROM transactions WHERE id = ?",
+                    (transaction_id,),
+                ).fetchone())
+                and transaction["is_planned"]
+            ),
         })
 
     connection.commit()
+    pending_operations = [operation for operation in results if not operation["completed"]]
+    completed_operations = [operation for operation in results if operation["completed"]]
     return {
         "month": month,
-        "operations": results,
+        "operations": pending_operations,
+        "completed_operations": completed_operations,
         "summary": {
             "count": len(results),
             "completed": sum(1 for operation in results if operation["completed"]),
@@ -319,6 +383,12 @@ def initialize_database() -> sqlite3.Connection:
             completed INTEGER NOT NULL CHECK(completed IN (0, 1)),
             transaction_id INTEGER,
             PRIMARY KEY(operation_key, month)
+        )
+    """)
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS recurring_operation_suppressions (
+            operation_key TEXT PRIMARY KEY,
+            suppressed_at TEXT NOT NULL DEFAULT (datetime('now'))
         )
     """)
     migrate_categories(connection)
@@ -525,6 +595,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return
         self.update_csv_row(unquote(match.group(1)), int(match.group(2)))
 
+    def do_DELETE(self) -> None:
+        planning_match = re.match(r"^/api/planning/([a-f0-9]{64})$", urlparse(self.path).path)
+        if planning_match:
+            self.delete_planning_operation(planning_match.group(1))
+            return
+        self.send_error(404)
+
     def send_csv_file_list(self) -> None:
         DATA_DIR.mkdir(exist_ok=True)
         files = [
@@ -646,10 +723,20 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                             ))
                             transaction_id = cursor.lastrowid
                 elif previous and previous["transaction_id"]:
-                    connection.execute(
-                        "DELETE FROM transactions WHERE id = ? AND is_planned = 1",
+                    transaction = connection.execute(
+                        "SELECT is_planned FROM transactions WHERE id = ?",
                         (previous["transaction_id"],),
-                    )
+                    ).fetchone()
+                    if transaction and not transaction["is_planned"]:
+                        self.send_json(409, {
+                            "error": "Cette écriture provient d'un import bancaire et sera conservée dans la synthèse."
+                        })
+                        return
+                    if transaction:
+                        connection.execute(
+                            "DELETE FROM transactions WHERE id = ? AND is_planned = 1",
+                            (previous["transaction_id"],),
+                        )
 
                 connection.execute("""
                     INSERT INTO recurring_occurrences(operation_key, month, completed, transaction_id)
@@ -666,6 +753,32 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.send_json(400, {"error": f"Requête invalide: {error}"})
         except Exception as error:
             self.send_json(500, {"error": str(error)})
+
+    def delete_planning_operation(self, operation_key: str) -> None:
+        connection = initialize_database()
+        try:
+            operation = next(
+                (item for item in detect_recurring_operations(connection) if item["key"] == operation_key),
+                None,
+            )
+            suppressed = connection.execute(
+                "SELECT 1 FROM recurring_operation_suppressions WHERE operation_key = ?",
+                (operation_key,),
+            ).fetchone()
+            if operation is None and not suppressed:
+                self.send_json(404, {"error": "Cette opération régulière n'existe plus."})
+                return
+            connection.execute(
+                "INSERT OR IGNORE INTO recurring_operation_suppressions(operation_key) VALUES (?)",
+                (operation_key,),
+            )
+            connection.commit()
+        except Exception as error:
+            self.send_json(500, {"error": str(error)})
+            return
+        finally:
+            connection.close()
+        self.send_json(200, {"ok": True})
 
     def send_json(self, status: int, data: dict[str, object]) -> None:
         payload = json.dumps(data, ensure_ascii=False).encode("utf-8")

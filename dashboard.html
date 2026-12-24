@@ -158,7 +158,7 @@
         <div class="panel-heading planning-heading">
           <div>
             <h2>Opérations régulières</h2>
-            <p class="planning-note">Repérées dans l'historique lorsqu'elles reviennent au moins trois mois consécutifs avec un montant stable. Une opération déjà importée sera cochée sans être ajoutée une seconde fois.</p>
+            <p class="planning-note">Repérées dans l'historique lorsqu'elles reviennent au moins trois mois consécutifs avec un montant stable. Le jour habituel est estimé à partir des relevés bancaires importés. Une opération déjà importée sera cochée sans être ajoutée une seconde fois. Annuler une validation retire uniquement l'écriture prévisionnelle ; les opérations déjà importées restent dans la synthèse.</p>
           </div>
           <label for="planning-month">
             Mois à planifier
@@ -187,18 +187,41 @@
                 <th>Réalisée</th>
                 <th>Opération</th>
                 <th>Catégorie</th>
+                <th>Date habituelle</th>
                 <th>Récurrence détectée</th>
                 <th class="amount-cell">Montant habituel</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody id="planning-table">
-              <tr><td colspan="5" class="empty-state">Chargement des opérations régulières…</td></tr>
+              <tr><td colspan="7" class="empty-state">Chargement des opérations régulières…</td></tr>
             </tbody>
           </table>
         </div>
+        <details class="planning-completed-list">
+          <summary>Opérations réalisées ce mois-ci (<span id="planning-completed-count">0</span>)</summary>
+          <div class="table-wrap">
+            <table class="planning-table">
+              <thead>
+                <tr>
+                  <th>État</th>
+                  <th>Opération</th>
+                  <th>Catégorie</th>
+                  <th>Date habituelle</th>
+                  <th>Récurrence détectée</th>
+                  <th class="amount-cell">Montant habituel</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="planning-completed-table">
+                <tr><td colspan="7" class="empty-state">Chargement des opérations réalisées…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
       </section>
     </main>
 
-    <script src="dashboard.js?v=9"></script>
+    <script src="dashboard.js?v=12"></script>
   </body>
 </html>
